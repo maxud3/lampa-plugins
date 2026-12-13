@@ -1,3 +1,4 @@
+//v-3
 (function () {
     'use strict';
 
@@ -5,7 +6,7 @@
     if (window.plugin_watched_mark) return;
     window.plugin_watched_mark = true;
 
-    var shown = false; // показываем дамп только один раз за открытие списка
+    var last_dump = 0; // время последнего показа дампа
 
     function keys(o) {
         try { return Object.keys(o || {}).join(', '); } catch (err) { return '?'; }
@@ -17,11 +18,15 @@
 
     function start() {
         Lampa.Listener.follow('torrent_file', function (e) {
-            if (e.type === 'list-close') { shown = false; return; }
-            if (e.type !== 'render' || shown) return;
-            shown = true;
+            console.log('[watched-mark]', e.type, e);
 
-            console.log('[watched-mark] render', e);
+            if (e.type !== 'render') return;
+
+            // render может приходить много раз за один список,
+            // поэтому показываем дамп не чаще раза в 12 секунд
+            var now = Date.now();
+            if (now - last_dump < 12000) return;
+            last_dump = now;
 
             // Консоли на ТВ нет, поэтому выводим на экран тремя сообщениями подряд
             Lampa.Noty.show('1) поля события: ' + keys(e));
@@ -41,6 +46,7 @@
         });
     }
 })();
+
 
 
 
