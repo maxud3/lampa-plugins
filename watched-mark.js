@@ -1,4 +1,4 @@
-//v-7
+//v-8
 (function () {
     'use strict';
 
@@ -6,9 +6,10 @@
     if (window.plugin_watched_mark) return;
     window.plugin_watched_mark = true;
 
-    var THRESHOLD = 90;               // порог для штатного прогресса Lampa, %
+    var THRESHOLD = 90;                // порог для штатного прогресса Lampa, %
     var KEY = 'watched_mark_launched'; // своя память: какие серии вы запускали
-    var EVENT_DEBUG = true;           // показывать названия событий на экране (потом false)
+    var BACKFILL = false;               // запустил серию N: все предыдущие серии сезона тоже считаются просмотренными
+    var EVENT_DEBUG = false;           // показывать названия событий на экране (для отладки)
 
     var last_noty = 0;
 
@@ -25,19 +26,35 @@
         try { Lampa.Storage.set(KEY, data); } catch (err) {}
     }
 
+    function cardOf(el) {
+        return el && el.card && (el.card.id || el.card);
+    }
+
     // Ключ не зависит от раздачи: сериал + сезон + серия
     function keyOf(el) {
-        if (!el) return null;
-        var card = el.card && (el.card.id || el.card);
+        var card = cardOf(el);
         if (!card || el.season == null || el.episode == null) return null;
         return card + ':S' + el.season + 'E' + el.episode;
+    }
+
+    // Ключ «до какой серии сезона дошли»
+    function maxKeyOf(el) {
+        var card = cardOf(el);
+        if (!card || el.season == null) return null;
+        return 'max:' + card + ':S' + el.season;
     }
 
     function markLaunched(el) {
         var k = keyOf(el);
         if (!k) return false;
+
         var data = load();
         data[k] = Date.now();
+
+        var mk = maxKeyOf(el);
+        var ep = Number(el.episode);
+        if (mk && !isNaN(ep) && (!data[mk] || ep > data[mk])) data[mk] = ep;
+
         save(data);
         return true;
     }
@@ -54,9 +71,20 @@
             if (tl.time > 0 && tl.duration > 0 && tl.time / tl.duration * 100 >= THRESHOLD) return true;
         }
 
-        // 2) своя память: серию запускали
+        var data = load();
+
+        // 2) серию запускали
         var k = keyOf(el);
-        return !!(k && load()[k]);
+        if (k && data[k]) return true;
+
+        // 3) запускали более позднюю серию этого сезона
+        if (BACKFILL) {
+            var mk = maxKeyOf(el);
+            var ep = Number(el.episode);
+            if (mk && data[mk] && !isNaN(ep) && ep <= data[mk]) return true;
+        }
+
+        return false;
     }
 
     function findNode(e) {
@@ -85,21 +113,13 @@
                 return;
             }
 
-            if (e.type === 'list-close') return;
+            if (EVENT_DEBUG && e.type !== 'list-close') {
+                noty('событие: ' + e.type + (e.element ? ' (есть element)' : ''));
+            }
 
-            // Любое другое событие: показываем название, чтобы найти момент запуска серии
-            if (EVENT_DEBUG) noty('событие: ' + e.type + (e.element ? ' (есть element)' : ''));
-
-            // Предположение: запуск серии приходит как onenter
+            // Запуск серии
             if (e.type === 'onenter' && e.element) markLaunched(e.element);
         });
-
-        // Запасной вариант: события плеера Lampa (может не сработать с внешним плеером)
-        try {
-            Lampa.Player.listener.follow('start', function () {
-                if (EVENT_DEBUG) noty('плеер: start');
-            });
-        } catch (err) {}
     }
 
     if (window.appready) start();
@@ -109,6 +129,7 @@
         });
     }
 })();
+
 
 
 
