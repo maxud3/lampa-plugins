@@ -1,4 +1,4 @@
-//v-5
+//v-6
 (function () {
     'use strict';
 
@@ -7,24 +7,11 @@
     window.plugin_watched_mark = true;
 
     var THRESHOLD = 90;   // с какого процента серия считается просмотренной
-    var DEBUG = true;     // показывать на экране данные о прогрессе (потом поставить false)
+    var DEBUG = true;     // показывать сводку на экране (потом поставить false)
 
-    var last_first = 0;   // когда последний раз показывали первую серию
-    var last_seen = 0;    // когда последний раз показывали серию с прогрессом
+    var batch = [];       // серии, пришедшие с текущим открытием списка
+    var timer = null;
 
-    function dump(o) {
-        try { return JSON.stringify(o).slice(0, 200); } catch (err) { return 'не сериализуется'; }
-    }
-
-    // Есть ли вообще какой-то прогресс у серии
-    function hasProgress(el) {
-        var tl = el && el.timeline;
-        if (el && el.viewed) return true;
-        if (!tl) return false;
-        return !!(tl.percent > 0 || tl.time > 0 || tl.duration > 0);
-    }
-
-    // Просмотрена ли серия
     function isWatched(el) {
         if (!el) return false;
         var tl = el.timeline;
@@ -33,8 +20,6 @@
             if (!isNaN(p) && p >= THRESHOLD) return true;
             if (tl.time > 0 && tl.duration > 0 && tl.time / tl.duration * 100 >= THRESHOLD) return true;
         }
-        if (el.viewed === true) return true;
-        if (el.viewed && Number(el.viewed.percent) >= THRESHOLD) return true;
         return false;
     }
 
@@ -43,14 +28,46 @@
         return node ? $(node) : null;
     }
 
-    // Показать на экране ТВ данные серии двумя сообщениями
-    function show(label, el, node, delay) {
+    function safeKeys(o) {
+        try { return Object.keys(o).slice(0, 15).join(','); } catch (err) { return '?'; }
+    }
+
+    // Сводка по всему списку: одним сообщением процент по каждой серии
+    function showSummary() {
+        var items = batch.slice();
+        batch = [];
+        if (!items.length) return;
+
+        var line = items.map(function (el) {
+            var tl = el.timeline || {};
+            return 'S' + el.season + 'E' + el.episode + '=' + (tl.percent || 0) + '%';
+        }).join(' ');
+        Lampa.Noty.show('Серий: ' + items.length + '. ' + line);
+
+        // что такое поле viewed
+        var withViewed = items.filter(function (el) { return el.viewed; })[0];
         setTimeout(function () {
-            Lampa.Noty.show(label + ' timeline: ' + dump(el.timeline));
-        }, delay);
+            if (!withViewed) { Lampa.Noty.show('viewed: ни у одной серии'); return; }
+            var v = withViewed.viewed;
+            var cname = '';
+            try { cname = v.constructor && v.constructor.name; } catch (err) {}
+            Lampa.Noty.show('viewed: тип ' + typeof v + ', класс ' + cname + ', поля: ' + safeKeys(v));
+        }, 4000);
+
+        // сколько записей о просмотре вообще есть у Lampa и сколько из них совпало с этим списком
         setTimeout(function () {
-            Lampa.Noty.show(label + ' viewed: ' + dump(el.viewed) + ' | строка найдена: ' + !!(node && node.length));
-        }, delay + 3500);
+            try {
+                var fv = Lampa.Storage.get('file_view', '{}');
+                if (typeof fv === 'string') fv = JSON.parse(fv);
+                var total = Object.keys(fv).length;
+                var match = items.filter(function (el) {
+                    return el.timeline && fv[el.timeline.hash];
+                }).length;
+                Lampa.Noty.show('file_view: записей ' + total + ', совпало с этим списком: ' + match);
+            } catch (err) {
+                Lampa.Noty.show('file_view: недоступно');
+            }
+        }, 8000);
     }
 
     function start() {
@@ -59,16 +76,11 @@
 
             var el = e.element;
             var node = findNode(e);
-            var now = Date.now();
 
             if (DEBUG && el) {
-                if (now - last_first > 15000) {
-                    last_first = now;
-                    show('[1-я серия]', el, node, 0);
-                } else if (hasProgress(el) && now - last_seen > 15000) {
-                    last_seen = now;
-                    show('[с прогрессом]', el, node, 7000);
-                }
+                batch.push(el);
+                clearTimeout(timer);
+                timer = setTimeout(showSummary, 1500); // ждём, пока отрисуется весь список
             }
 
             if (!node || !node.length) return;
