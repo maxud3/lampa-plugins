@@ -1,4 +1,4 @@
-//v-3
+//v-4
 (function () {
     'use strict';
 
@@ -6,36 +6,50 @@
     if (window.plugin_watched_mark) return;
     window.plugin_watched_mark = true;
 
-    var last_dump = 0; // время последнего показа дампа
+    var THRESHOLD = 90;       // с какого процента серия считается просмотренной
+    var last_warn = 0;        // чтобы предупреждение не спамило
 
     function keys(o) {
         try { return Object.keys(o || {}).join(', '); } catch (err) { return '?'; }
     }
 
-    function dump(o) {
-        try { return JSON.stringify(o).slice(0, 220); } catch (err) { return 'не сериализуется'; }
+    // Просмотрена ли серия: смотрим и на timeline, и на viewed
+    function isWatched(el) {
+        if (!el) return false;
+        var tl = el.timeline;
+        if (tl && typeof tl.percent === 'number' && tl.percent >= THRESHOLD) return true;
+        if (el.viewed === true) return true;
+        if (el.viewed && typeof el.viewed.percent === 'number' && el.viewed.percent >= THRESHOLD) return true;
+        return false;
+    }
+
+    // Ищем DOM-узел строки: точное имя поля в событии мне неизвестно
+    function findNode(e) {
+        var node = e.item || e.html || e.render || e.node;
+        if (!node) return null;
+        return $(node);
     }
 
     function start() {
         Lampa.Listener.follow('torrent_file', function (e) {
-            console.log('[watched-mark]', e.type, e);
-
             if (e.type !== 'render') return;
 
-            // render может приходить много раз за один список,
-            // поэтому показываем дамп не чаще раза в 12 секунд
-            var now = Date.now();
-            if (now - last_dump < 12000) return;
-            last_dump = now;
+            var node = findNode(e);
 
-            // Консоли на ТВ нет, поэтому выводим на экран тремя сообщениями подряд
-            Lampa.Noty.show('1) поля события: ' + keys(e));
-            setTimeout(function () {
-                Lampa.Noty.show('2) поля element: ' + keys(e.element));
-            }, 3500);
-            setTimeout(function () {
-                Lampa.Noty.show('3) element: ' + dump(e.element));
-            }, 7000);
+            if (!node || !node.length) {
+                // Не нашли строку: один раз в 12 секунд показываем, какие поля есть в событии
+                var now = Date.now();
+                if (now - last_warn > 12000) {
+                    last_warn = now;
+                    Lampa.Noty.show('watched-mark: нет строки, поля: ' + keys(e));
+                }
+                return;
+            }
+
+            if (!isWatched(e.element)) return;
+            if (node.find('.watched-mark').length) return; // не дублировать отметку
+
+            node.prepend('<span class="watched-mark" style="color:#4caf50;font-weight:bold;margin-right:.5em">&#10003;</span>');
         });
     }
 
@@ -46,7 +60,6 @@
         });
     }
 })();
-
 
 
 
