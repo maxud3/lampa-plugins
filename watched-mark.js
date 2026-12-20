@@ -1,6 +1,6 @@
 /*
  * watched-mark
- * Версия: 1.2
+ * Версия: 1.3
  * Плагин для Lampa: отмечает просмотренные серии (✓) и показывает время остановки (⏸) в списке файлов торрента.
  */
 (function () {
@@ -10,7 +10,7 @@
     if (window.plugin_watched_mark) return;
     window.plugin_watched_mark = true;
 
-    var VERSION = '1.2';
+    var VERSION = '1.3';
     var THRESHOLD = 90;               // с какого процента серия считается просмотренной
     var LAUNCH_FALLBACK = false;      // true: если Lampa не получает прогресс от плеера, ставить ✓ за сам запуск серии
     var BACKFILL = true;              // только при LAUNCH_FALLBACK: предыдущие серии сезона тоже считаются просмотренными
@@ -152,6 +152,34 @@
         });
     }
 })();
+
+//кнопка перезагрузки
+(function () {
+  function addButton() {
+    var btn = $(
+      '<li class="menu__item selector">' +
+        '<div class="menu__ico">' +
+          '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">' +
+            '<path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/>' +
+          '</svg>' +
+        '</div>' +
+        '<div class="menu__text">Перезагрузка</div>' +
+      '</li>'
+    );
+
+    btn.on('hover:enter', function () {
+      location.reload();
+    });
+
+    $('.menu .menu__list').eq(0).append(btn);
+  }
+
+  if (window.appready) addButton();
+  else Lampa.Listener.follow('app', function (e) {
+    if (e.type === 'ready') addButton();
+  });
+})();
+
 
 
 
